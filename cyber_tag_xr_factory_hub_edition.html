@@ -1,0 +1,2102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>CYBER-TAG XR // Factory Hub Edition</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background: #04070f;
+            font-family: 'Inter', sans-serif; color: #e2e8f0;
+        }
+        .font-cyber { font-family: 'Orbitron', sans-serif; }
+        canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+
+        .cyber-panel {
+            background: rgba(8, 13, 26, 0.84);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(0, 243, 255, 0.38);
+            box-shadow: 0 0 28px rgba(0, 243, 255, 0.14);
+        }
+        .btn-cyber {
+            transition: transform 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+        }
+        .btn-cyber:hover:not(:disabled) {
+            transform: translateY(-1px);
+            box-shadow: 0 0 18px rgba(0, 243, 255, 0.5);
+        }
+        .btn-cyber:active:not(:disabled) {
+            transform: translateY(1px);
+        }
+        @keyframes glitchFlash {
+            0% { opacity: 0.8; }
+            100% { opacity: 0; }
+        }
+        .hit-flash {
+            animation: glitchFlash 0.35s ease-out forwards;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Screen Glitch / Damage Flash Overlay (Strictly pointer-events-none!) -->
+    <div id="damageOverlay" class="fixed inset-0 pointer-events-none z-30 opacity-0 bg-gradient-to-tr from-rose-600/55 via-fuchsia-500/20 to-cyan-400/40 mix-blend-screen"></div>
+
+    <!-- Non-Blocking Live 3D HUD (pointer-events-none on wrapper, pointer-events-auto ONLY on compact controls) -->
+    <div id="hudOverlay" class="fixed inset-0 pointer-events-none z-20 p-3 sm:p-4 flex flex-col justify-between">
+        <!-- Top Status Bar & Compact Controls -->
+        <div class="flex flex-wrap items-start justify-between gap-2">
+            <!-- Telemetry Pill -->
+            <div class="cyber-panel rounded-xl px-3.5 py-2 pointer-events-auto flex flex-wrap items-center gap-3">
+                <div>
+                    <div class="text-[9px] font-cyber text-cyan-400 tracking-widest">NETWORK</div>
+                    <div id="hudNetStatus" class="font-cyber text-xs font-bold text-amber-300">LINKING HUB...</div>
+                </div>
+                <div class="h-6 w-px bg-slate-700"></div>
+                <div>
+                    <div class="text-[9px] font-cyber text-fuchsia-400 tracking-widest">ROOM CODE</div>
+                    <div id="hudRoomCode" class="font-cyber text-xs font-bold text-white">HUB-01</div>
+                </div>
+                <div class="h-6 w-px bg-slate-700"></div>
+                <div>
+                    <div class="text-[9px] font-cyber text-amber-400 tracking-widest">MODE / TIMER</div>
+                    <div id="hudModeTimer" class="font-cyber text-xs font-bold text-emerald-300">FACTORY HUB // ∞</div>
+                </div>
+                <div class="h-6 w-px bg-slate-700"></div>
+                <div>
+                    <div class="text-[9px] font-cyber text-rose-400 tracking-widest">CHASSIS / BOTS</div>
+                    <div id="hudRoleBots" class="font-cyber text-xs font-bold text-white">SAFE // 1</div>
+                </div>
+            </div>
+
+            <!-- Action Buttons (Always Clickable) -->
+            <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+                <button id="vrAutoBtn" class="btn-cyber rounded-xl px-3.5 py-2 text-xs font-cyber font-black bg-gradient-to-r from-cyan-400 to-blue-500 text-slate-950 shadow-lg">
+                    ENTER VR
+                </button>
+                <button id="toggleTerminalDrawerBtn" class="cyber-panel btn-cyber rounded-xl px-3 py-2 text-xs font-cyber text-cyan-300 hover:text-white">
+                    TERMINAL [T]
+                </button>
+                <button id="hudAdminBtn" class="cyber-panel btn-cyber rounded-xl px-3 py-2 text-xs font-cyber text-amber-300 border-amber-400/50 hover:text-white">
+                    ADMIN [~]
+                </button>
+            </div>
+        </div>
+
+        <!-- Center Crosshair & Dynamic Event Banner -->
+        <div class="flex flex-col items-center justify-center my-auto pointer-events-none">
+            <div id="eventBanner" class="font-cyber text-base sm:text-xl font-black tracking-widest text-cyan-300 drop-shadow-[0_0_12px_rgba(0,243,255,0.85)] opacity-0 transition-opacity duration-200 mb-3 text-center px-4">
+                FACTORY HUB ONLINE
+            </div>
+            <div id="desktopCrosshair" class="w-4 h-4 rounded-full border-2 border-cyan-400/85 flex items-center justify-center">
+                <div class="w-1 h-1 rounded-full bg-fuchsia-400"></div>
+            </div>
+            <div id="crosshairHint" class="text-[11px] font-cyber text-amber-300 mt-1.5 opacity-0 transition-opacity">
+                [CLICK] ACTIVATE TERMINAL BUTTON
+            </div>
+        </div>
+
+        <!-- Compact Bottom Control Bar -->
+        <div class="flex justify-center pointer-events-none">
+            <div class="cyber-panel rounded-xl px-3.5 py-1.5 text-[11px] text-slate-300 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+                <span><strong class="text-cyan-400">Click Screen</strong> Look / Auto-VR</span>
+                <span><strong class="text-cyan-400">WASD / L-Click</strong> Gorilla Move &amp; Slap</span>
+                <span><strong class="text-fuchsia-400">Hold R-Click / Trigger</strong> Scythe Hook</span>
+                <span><strong class="text-amber-400">F / Swing</strong> Scythe Slash</span>
+                <span><strong class="text-emerald-400">Walk to Console or [T]</strong> Room &amp; Time</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Synced 2D Quick-Drawer for the 3D Factory Terminal (Optional helper alongside 3D physical buttons) -->
+    <div id="terminalDrawer" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+        <div class="cyber-panel rounded-2xl max-w-lg w-full p-5 sm:p-6">
+            <div class="flex items-center justify-between border-b border-cyan-500/30 pb-3 mb-4">
+                <div>
+                    <h2 class="font-cyber text-lg font-black text-cyan-300 tracking-wider">FACTORY CONTROL TERMINAL</h2>
+                    <p class="text-xs text-slate-400">Synced with the 3D Pillar Console in the arena</p>
+                </div>
+                <button id="closeTerminalDrawerBtn" class="btn-cyber px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-cyber text-slate-300 hover:text-white">CLOSE</button>
+            </div>
+
+            <!-- Room Code Create / Join -->
+            <div class="bg-slate-900/85 border border-slate-700 rounded-xl p-3.5 mb-4">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-cyber text-cyan-400">MULTIPLAYER ROOM CODE</span>
+                    <button id="genNewCodeBtn" class="btn-cyber text-[11px] font-cyber px-2.5 py-1 rounded bg-cyan-500/20 border border-cyan-400/50 text-cyan-200">
+                        NEW RANDOM CODE
+                    </button>
+                </div>
+                <div class="flex gap-2">
+                    <input id="roomCodeInput" type="text" maxlength="14" value="HUB-01"
+                        class="font-cyber uppercase text-sm tracking-widest text-white bg-slate-950 px-3 py-2 rounded-lg border border-cyan-500/40 focus:outline-none flex-1">
+                    <button id="joinCodeBtn" class="btn-cyber px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-cyber text-xs font-black">
+                        CONNECT
+                    </button>
+                    <button id="copyRoomLinkBtn" class="btn-cyber px-3 py-2 rounded-lg bg-slate-800 border border-slate-600 text-xs font-cyber text-cyan-300">
+                        COPY
+                    </button>
+                </div>
+            </div>
+
+            <!-- Round Time Selector (60s -> INFINITE) -->
+            <div class="bg-slate-900/85 border border-slate-700 rounded-xl p-3.5 mb-4">
+                <div class="flex items-center justify-between mb-2">
+                    <span class="text-xs font-cyber text-amber-400">ROUND DURATION</span>
+                    <span id="drawerTimeLabel" class="font-cyber text-sm font-bold text-amber-300">INFINITE (∞)</span>
+                </div>
+                <div class="grid grid-cols-5 gap-1.5" id="timePresetGrid">
+                    <button data-time="60" class="time-btn py-2 rounded-lg bg-slate-950 border border-slate-700 font-cyber text-xs text-slate-300">60s</button>
+                    <button data-time="120" class="time-btn py-2 rounded-lg bg-slate-950 border border-slate-700 font-cyber text-xs text-slate-300">2m</button>
+                    <button data-time="300" class="time-btn py-2 rounded-lg bg-slate-950 border border-slate-700 font-cyber text-xs text-slate-300">5m</button>
+                    <button data-time="600" class="time-btn py-2 rounded-lg bg-slate-950 border border-slate-700 font-cyber text-xs text-slate-300">10m</button>
+                    <button data-time="-1" class="time-btn py-2 rounded-lg bg-amber-500/25 border border-amber-400 font-cyber text-xs text-amber-200 font-bold">∞ INF</button>
+                </div>
+            </div>
+
+            <!-- Gamemode Selector -->
+            <div class="bg-slate-900/85 border border-slate-700 rounded-xl p-3.5 mb-4">
+                <span class="text-xs font-cyber text-fuchsia-400 block mb-2">SELECT PROTOCOL / GAMEMODE</span>
+                <div class="grid grid-cols-3 gap-2" id="drawerModeGrid">
+                    <button data-mode="hub" class="dmode-btn p-2.5 rounded-lg bg-emerald-500/20 border border-emerald-400 text-left">
+                        <div class="font-cyber text-xs font-bold text-emerald-300">FACTORY HUB</div>
+                        <div class="text-[10px] text-slate-300 mt-0.5">Safe Zone (No DMG)</div>
+                    </button>
+                    <button data-mode="infection" class="dmode-btn p-2.5 rounded-lg bg-slate-950 border border-slate-700 text-left">
+                        <div class="font-cyber text-xs font-bold text-rose-300">INFECTION</div>
+                        <div class="text-[10px] text-slate-400 mt-0.5">1 Giant Scythe Monster</div>
+                    </button>
+                    <button data-mode="ffa" class="dmode-btn p-2.5 rounded-lg bg-slate-950 border border-slate-700 text-left">
+                        <div class="font-cyber text-xs font-bold text-cyan-300">FFA SCYTHE</div>
+                        <div class="text-[10px] text-slate-400 mt-0.5">All Bots Armed</div>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Chassis Color Picker -->
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-cyber text-slate-400">ROBOT VISOR COLOR</span>
+                <div id="colorPicker" class="flex gap-2">
+                    <button data-color="#00f3ff" class="w-6 h-6 rounded-full bg-[#00f3ff] ring-2 ring-white"></button>
+                    <button data-color="#ff007f" class="w-6 h-6 rounded-full bg-[#ff007f]"></button>
+                    <button data-color="#a855f7" class="w-6 h-6 rounded-full bg-[#a855f7]"></button>
+                    <button data-color="#22c55e" class="w-6 h-6 rounded-full bg-[#22c55e]"></button>
+                    <button data-color="#f59e0b" class="w-6 h-6 rounded-full bg-[#f59e0b]"></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Secret Admin Terminal Modal (Passcode: elsd6932) -->
+    <div id="adminModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+        <div class="cyber-panel rounded-2xl max-w-lg w-full p-5 sm:p-6 border-amber-400/50">
+            <div class="flex items-center justify-between border-b border-amber-500/30 pb-3 mb-4">
+                <h2 class="font-cyber text-base sm:text-lg font-black text-amber-300 tracking-wider">SYS-ADMIN OVERRIDE TERMINAL</h2>
+                <button id="closeAdminBtn" class="px-2.5 py-1 rounded bg-slate-800 text-xs font-cyber text-slate-300 hover:text-white">CLOSE</button>
+            </div>
+
+            <div id="adminLockView">
+                <p class="text-xs text-slate-300 mb-3">Enter authorization passcode to unlock flight, noclip, invulnerability, and world spawners:</p>
+                <div class="flex gap-2">
+                    <input id="adminPassInput" type="password" maxlength="16" placeholder="PASSCODE..."
+                        class="font-cyber tracking-widest text-sm text-amber-300 bg-slate-950 px-3 py-2 rounded-lg border border-amber-500/40 focus:outline-none flex-1">
+                    <button id="adminUnlockBtn" class="btn-cyber px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-cyber text-xs font-black">UNLOCK</button>
+                </div>
+                <div id="vrAdminKeypad" class="grid grid-cols-5 gap-1.5 mt-3">
+                    <button type="button" data-key="e" class="vr-key font-cyber text-xs py-2 rounded bg-slate-800 border border-slate-600 text-amber-200">E</button>
+                    <button type="button" data-key="l" class="vr-key font-cyber text-xs py-2 rounded bg-slate-800 border border-slate-600 text-amber-200">L</button>
+                    <button type="button" data-key="s" class="vr-key font-cyber text-xs py-2 rounded bg-slate-800 border border-slate-600 text-amber-200">S</button>
+                    <button type="button" data-key="d" class="vr-key font-cyber text-xs py-2 rounded bg-slate-800 border border-slate-600 text-amber-200">D</button>
+                    <button type="button" data-key="BACK" class="vr-key font-cyber text-xs py-2 rounded bg-rose-950/70 border border-rose-500/40 text-rose-200">DEL</button>
+                    <button type="button" data-key="6" class="vr-key font-cyber text-xs py-2 rounded bg-slate-800 border border-slate-600 text-cyan-200">6</button>
+                    <button type="button" data-key="9" class="vr-key font-cyber text-xs py-2 rounded bg-slate-800 border border-slate-600 text-cyan-200">9</button>
+                    <button type="button" data-key="3" class="vr-key font-cyber text-xs py-2 rounded bg-slate-800 border border-slate-600 text-cyan-200">3</button>
+                    <button type="button" data-key="2" class="vr-key font-cyber text-xs py-2 rounded bg-slate-800 border border-slate-600 text-cyan-200">2</button>
+                    <button type="button" data-key="CLEAR" class="vr-key font-cyber text-xs py-2 rounded bg-slate-900 border border-slate-600 text-slate-300">CLR</button>
+                </div>
+                <p id="adminPassFeedback" class="text-xs text-rose-400 mt-2 h-4"></p>
+            </div>
+
+            <div id="adminUnlockedView" class="hidden space-y-4">
+                <div class="grid grid-cols-2 gap-2 text-xs font-cyber">
+                    <button id="toggleGodBtn" class="p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 flex justify-between">
+                        <span>INVULNERABLE</span><span class="status-pill text-slate-500">OFF</span>
+                    </button>
+                    <button id="toggleFlyBtn" class="p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 flex justify-between">
+                        <span>FLY MODE</span><span class="status-pill text-slate-500">OFF</span>
+                    </button>
+                    <button id="toggleHoverBtn" class="p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 flex justify-between">
+                        <span>HOVER LOCK</span><span class="status-pill text-slate-500">OFF</span>
+                    </button>
+                    <button id="toggleNoclipBtn" class="p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 flex justify-between">
+                        <span>NOCLIP</span><span class="status-pill text-slate-500">OFF</span>
+                    </button>
+                </div>
+                <div class="grid grid-cols-2 gap-2 text-xs font-cyber">
+                    <button id="spawnDummyBtn" class="btn-cyber p-2.5 rounded-lg bg-rose-500/20 border border-rose-400/50 text-rose-200">+ SPAWN TEST BOT</button>
+                    <button id="spawnPillarBtn" class="btn-cyber p-2.5 rounded-lg bg-cyan-500/20 border border-cyan-400/50 text-cyan-200">+ GRAPPLE PILLAR</button>
+                    <button id="spawnBounceBtn" class="btn-cyber p-2.5 rounded-lg bg-emerald-500/20 border border-emerald-400/50 text-emerald-200">+ BOUNCE PAD</button>
+                    <button id="clearSpawnsBtn" class="btn-cyber p-2.5 rounded-lg bg-slate-800 border border-slate-600 text-slate-300">CLEAR SPAWNS</button>
+                </div>
+                <div class="grid grid-cols-3 gap-2 text-[11px] font-cyber">
+                    <button id="adminForceHubBtn" class="btn-cyber p-2 rounded-lg bg-emerald-600/30 border border-emerald-400 text-emerald-200">RESET TO HUB</button>
+                    <button id="adminBecomeHunterBtn" class="btn-cyber p-2 rounded-lg bg-rose-600/30 border border-rose-400 text-rose-200">MONSTER MODE</button>
+                    <button id="adminBecomeRunnerBtn" class="btn-cyber p-2 rounded-lg bg-sky-600/30 border border-sky-400 text-sky-200">RUNNER MODE</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    /**
+     * ============================================================================
+     * CYBER-TAG XR // FACTORY HUB EDITION
+     * Immediate 3D Rendering + Auto-Multiplayer + Auto-VR + 3D Pillar Terminal
+     * ============================================================================
+     */
+
+    // ----------------------------------------------------------------------------
+    // 1. PROCEDURAL WEB AUDIO SYNTHESIZER
+    // ----------------------------------------------------------------------------
+    class CyberAudio {
+        constructor() {
+            this.ctx = null;
+            this.reelOsc = null;
+            this.reelGain = null;
+        }
+        init() {
+            if (!this.ctx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) this.ctx = new AudioCtx();
+            }
+            if (this.ctx && this.ctx.state === 'suspended') {
+                this.ctx.resume().catch(() => {});
+            }
+        }
+        playTone(type, f1, f2, dur, vol = 0.22) {
+            this.init();
+            if (!this.ctx) return;
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(f1, now);
+            osc.frequency.exponentialRampToValueAtTime(Math.max(20, f2), now + dur);
+            gain.gain.setValueAtTime(vol, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.01);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + dur + 0.02);
+        }
+        playSlap(intensity = 1.0) { this.playTone('triangle', 115 + intensity * 55, 38, 0.09, 0.24); }
+        playScytheThrow() { this.playTone('sawtooth', 720, 180, 0.22, 0.2); }
+        playLatch(isPlayer = false) { this.playTone(isPlayer ? 'square' : 'sine', isPlayer ? 920 : 540, isPlayer ? 1350 : 820, 0.16, 0.24); }
+        playSlash() { this.playTone('sawtooth', 1250, 140, 0.17, 0.22); }
+        playTerminalBeep() { this.playTone('sine', 660, 990, 0.08, 0.18); }
+        playSafeSpark() { this.playTone('triangle', 880, 440, 0.12, 0.16); }
+        playHackedHit() {
+            this.playTone('sawtooth', 340, 75, 0.15, 0.26);
+            setTimeout(() => this.playTone('square', 580, 90, 0.15, 0.24), 55);
+        }
+        playBouncePad() { this.playTone('sine', 190, 780, 0.24, 0.26); }
+        setReelHum(active) {
+            if (!active) {
+                if (this.reelOsc) {
+                    try { this.reelOsc.stop(); } catch (e) {}
+                    this.reelOsc = null;
+                }
+                return;
+            }
+            this.init();
+            if (!this.ctx || this.reelOsc) return;
+            this.reelOsc = this.ctx.createOscillator();
+            this.reelGain = this.ctx.createGain();
+            this.reelOsc.type = 'sawtooth';
+            this.reelOsc.frequency.value = 145;
+            this.reelGain.gain.value = 0.07;
+            this.reelOsc.connect(this.reelGain);
+            this.reelGain.connect(this.ctx.destination);
+            this.reelOsc.start();
+        }
+    }
+    const audio = new CyberAudio();
+
+    // ----------------------------------------------------------------------------
+    // 2. THREE.JS SCENE, RENDERER & VAST CAVERN FACTORY HUB
+    // ----------------------------------------------------------------------------
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x040812);
+    scene.fog = new THREE.FogExp2(0x040812, 0.0085);
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.08, 320);
+    const playerRig = new THREE.Group();
+    // Spawn on the Central Reactor Pillar Hub Catwalk overlooking the vast factory abyss!
+    playerRig.position.set(0, 1.0, 9.5);
+    playerRig.add(camera);
+    scene.add(playerRig);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.xr.enabled = true;
+    document.body.appendChild(renderer.domElement);
+
+    // Industrial Factory Lighting
+    const hemiLight = new THREE.HemisphereLight(0x38bdf8, 0x0f172a, 1.05);
+    scene.add(hemiLight);
+
+    const topSpot = new THREE.DirectionalLight(0xe0f2fe, 1.15);
+    topSpot.position.set(25, 65, 30);
+    scene.add(topSpot);
+
+    const abyssGlowLight = new THREE.PointLight(0xff4500, 2.2, 160);
+    abyssGlowLight.position.set(0, -48, 0);
+    scene.add(abyssGlowLight);
+
+    const pillarBeaconLight = new THREE.PointLight(0x00f3ff, 1.6, 55);
+    pillarBeaconLight.position.set(0, 8, 0);
+    scene.add(pillarBeaconLight);
+
+    // Colliders & World Groups
+    const colliders = []; // { mesh, box, isBouncePad, isDynamic }
+    const factoryGroup = new THREE.Group();
+    const dynamicSpawnGroup = new THREE.Group();
+    const animatedGears = [];
+    scene.add(factoryGroup);
+    scene.add(dynamicSpawnGroup);
+
+    // Pooled Blood/Oil & Safe-Zone Spark Particles (Zero-GC 90Hz VR)
+    const MAX_PARTICLES = 180;
+    const MAX_DECALS = 80;
+    const pGeo = new THREE.BoxGeometry(0.08, 0.08, 0.08);
+    const pMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const particleInstanced = new THREE.InstancedMesh(pGeo, pMat, MAX_PARTICLES);
+    particleInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    particleInstanced.frustumCulled = false;
+    scene.add(particleInstanced);
+
+    const decalGeo = new THREE.PlaneGeometry(0.65, 0.65);
+    decalGeo.rotateX(-Math.PI / 2);
+    const decalMat = new THREE.MeshBasicMaterial({ color: 0x991b1b, transparent: true, opacity: 0.85, depthWrite: false });
+    const decalInstanced = new THREE.InstancedMesh(decalGeo, decalMat, MAX_DECALS);
+    decalInstanced.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    decalInstanced.frustumCulled = false;
+    scene.add(decalInstanced);
+
+    const particlePool = Array.from({ length: MAX_PARTICLES }, () => ({
+        active: false, pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, scale: 1, leaveDecal: false
+    }));
+    let pCursor = 0;
+    let dCursor = 0;
+    const _dummy = new THREE.Object3D();
+    const _tmpColor = new THREE.Color();
+
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+        _dummy.position.set(0, -500, 0);
+        _dummy.scale.set(0, 0, 0);
+        _dummy.updateMatrix();
+        particleInstanced.setMatrixAt(i, _dummy.matrix);
+        particleInstanced.setColorAt(i, _tmpColor.setHex(0xdc2626));
+    }
+    for (let i = 0; i < MAX_DECALS; i++) {
+        _dummy.position.set(0, -500, 0);
+        _dummy.scale.set(0, 0, 0);
+        _dummy.updateMatrix();
+        decalInstanced.setMatrixAt(i, _dummy.matrix);
+    }
+
+    function spawnBurst(origin, hexColor = 0xdc2626, count = 24, leaveDecal = true) {
+        _tmpColor.setHex(hexColor);
+        for (let i = 0; i < count; i++) {
+            const p = particlePool[pCursor];
+            particleInstanced.setColorAt(pCursor, _tmpColor);
+            pCursor = (pCursor + 1) % MAX_PARTICLES;
+            p.active = true;
+            p.leaveDecal = leaveDecal;
+            p.pos.copy(origin);
+            p.vel.set((Math.random() - 0.5) * 9.5, Math.random() * 6.5 + 1.5, (Math.random() - 0.5) * 9.5);
+            p.life = 0.75 + Math.random() * 0.5;
+            p.scale = 0.65 + Math.random() * 0.85;
+        }
+        if (particleInstanced.instanceColor) particleInstanced.instanceColor.needsUpdate = true;
+    }
+
+    function spawnFloorDecal(x, y, z, scale = 1.0) {
+        _dummy.position.set(x, y + 0.02 + (dCursor % 8) * 0.001, z);
+        _dummy.rotation.set(0, Math.random() * Math.PI * 2, 0);
+        _dummy.scale.set(scale, 1, scale);
+        _dummy.updateMatrix();
+        decalInstanced.setMatrixAt(dCursor, _dummy.matrix);
+        decalInstanced.instanceMatrix.needsUpdate = true;
+        dCursor = (dCursor + 1) % MAX_DECALS;
+    }
+
+    function updateParticles(dt) {
+        let dirty = false;
+        for (let i = 0; i < MAX_PARTICLES; i++) {
+            const p = particlePool[i];
+            if (!p.active) continue;
+            dirty = true;
+            p.life -= dt;
+            p.vel.y -= 17.5 * dt;
+            p.pos.addScaledVector(p.vel, dt);
+
+            if (p.leaveDecal && p.pos.y <= 0.52 && p.pos.y >= 0.35 && Math.hypot(p.pos.x, p.pos.z) < 13.5) {
+                spawnFloorDecal(p.pos.x, 0.5, p.pos.z, p.scale * 0.9);
+                p.active = false;
+                _dummy.position.set(0, -500, 0);
+                _dummy.scale.set(0, 0, 0);
+            } else if (p.life <= 0) {
+                p.active = false;
+                _dummy.position.set(0, -500, 0);
+                _dummy.scale.set(0, 0, 0);
+            } else {
+                _dummy.position.copy(p.pos);
+                _dummy.rotation.set(p.life * 6, p.life * 4, 0);
+                const s = p.scale * Math.min(1, p.life * 2);
+                _dummy.scale.set(s, s, s);
+            }
+            _dummy.updateMatrix();
+            particleInstanced.setMatrixAt(i, _dummy.matrix);
+        }
+        if (dirty) particleInstanced.instanceMatrix.needsUpdate = true;
+    }
+
+    // Shared Factory Materials
+    const steelDarkMat = new THREE.MeshLambertMaterial({ color: 0x0d1526 });
+    const steelMidMat = new THREE.MeshLambertMaterial({ color: 0x16233b });
+    const hazardMat = new THREE.MeshLambertMaterial({ color: 0x291d12 });
+    const pipeMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+    const bounceMat = new THREE.MeshBasicMaterial({ color: 0x10b981 });
+
+    function addFactoryBox(w, h, d, x, y, z, mat = steelMidMat, edgeHex = null, rx = 0, ry = 0, rz = 0, opts = {}) {
+        const geo = new THREE.BoxGeometry(w, h, d);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(x, y, z);
+        mesh.rotation.set(rx, ry, rz);
+        const parent = opts.isDynamic ? dynamicSpawnGroup : factoryGroup;
+        parent.add(mesh);
+
+        if (edgeHex) {
+            const edges = new THREE.EdgesGeometry(geo);
+            mesh.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: edgeHex })));
+        }
+        mesh.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(mesh);
+        colliders.push({ mesh, box, isBouncePad: !!opts.isBouncePad, isDynamic: !!opts.isDynamic });
+        return mesh;
+    }
+
+    function buildVastFactoryHub() {
+        // 1. COLOSSAL CENTRAL REACTOR PILLAR (Rising from deep -90 abyss up to +85!)
+        addFactoryBox(9.5, 175, 9.5, 0, -2.5, 0, steelDarkMat, 0x00f3ff);
+        // Glowing Energy Rings wrapped around the Central Pillar
+        [-35, -18, -5, 12, 26, 42].forEach((yPos, idx) => {
+            const ring = new THREE.Mesh(
+                new THREE.TorusGeometry(5.6, 0.24, 8, 32),
+                new THREE.MeshBasicMaterial({ color: idx % 2 === 0 ? 0x00f3ff : 0xf59e0b })
+            );
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = yPos;
+            factoryGroup.add(ring);
+        });
+
+        // 2. MAIN HUB CIRCULAR-STYLE CATWALK DECK AROUND CENTRAL PILLAR (y = 0)
+        // North, South, East, West deck segments leaving open vistas into the vast abyss below!
+        addFactoryBox(26, 1.0, 8.5, 0, 0, 9.0, steelMidMat, 0x00f3ff);   // South Spawn Deck (with 3D Terminal)
+        addFactoryBox(26, 1.0, 8.5, 0, 0, -9.0, steelMidMat, 0x00f3ff);  // North Deck
+        addFactoryBox(8.5, 1.0, 10, -9.0, 0, 0, steelMidMat, 0xf59e0b);   // West Deck
+        addFactoryBox(8.5, 1.0, 10, 9.0, 0, 0, steelMidMat, 0xf59e0b);    // East Deck
+
+        // 3. VAST FACTORY ABYSS FAR BELOW (Molten Plasma Floor & Deep Structural Grid at y = -65)
+        const abyssFloor = new THREE.Mesh(
+            new THREE.PlaneGeometry(340, 340),
+            new THREE.MeshBasicMaterial({ color: 0x1a0804 })
+        );
+        abyssFloor.rotation.x = -Math.PI / 2;
+        abyssFloor.position.y = -65;
+        factoryGroup.add(abyssFloor);
+
+        const abyssGrid = new THREE.GridHelper(320, 40, 0xf97316, 0x291108);
+        abyssGrid.position.y = -64.8;
+        factoryGroup.add(abyssGrid);
+
+        // 4. OUTER MEGA-COLUMNS & SUSPENDED FACTORY CATWALKS ACROSS THE VOID
+        const outerPillars = [
+            { x: -28, z: -28, h: 150, col: 0x00f3ff },
+            { x: 28, z: -28, h: 150, col: 0xff007f },
+            { x: -28, z: 28, h: 150, col: 0xf59e0b },
+            { x: 28, z: 28, h: 150, col: 0xa855f7 },
+            { x: 0, z: -38, h: 150, col: 0x22c55e },
+            { x: -38, z: 0, h: 150, col: 0x00f3ff },
+            { x: 38, z: 0, h: 150, col: 0xff007f }
+        ];
+        outerPillars.forEach((p) => {
+            addFactoryBox(4.5, p.h, 4.5, p.x, -10, p.z, steelDarkMat, p.col);
+            // Mid-air grapple platforms attached to outer mega-columns
+            addFactoryBox(9.5, 1.0, 9.5, p.x, 4.5, p.z, steelMidMat, p.col);
+            addFactoryBox(8.0, 1.0, 8.0, p.x, 18.0, p.z, steelMidMat, p.col);
+        });
+
+        // 5. SUSPENDED CATWALK BRIDGES & WALL-RUN PANELS OVER THE ABYSS
+        // North High-Speed Bridge
+        addFactoryBox(6.5, 0.9, 22, 0, 2.5, -24, hazardMat, 0x22c55e);
+        // East & West Floating Crane Platforms
+        addFactoryBox(11, 1.0, 6.5, -23, 2.0, 0, steelMidMat, 0x00f3ff);
+        addFactoryBox(11, 1.0, 6.5, 23, 2.0, 0, steelMidMat, 0xff007f);
+
+        // Dual Gorilla Wall-Jump Pinch Panels (South-East & South-West)
+        addFactoryBox(1.2, 12, 11, -18, 6.5, 16, steelMidMat, 0x00f3ff);
+        addFactoryBox(1.2, 12, 11, -12, 6.5, 16, steelMidMat, 0xf59e0b);
+        addFactoryBox(1.2, 12, 11, 18, 6.5, 16, steelMidMat, 0xff007f);
+        addFactoryBox(1.2, 12, 11, 12, 6.5, 16, steelMidMat, 0x00f3ff);
+
+        // High-Altitude Grapple Rings & Overhead Gantry Beams
+        addFactoryBox(56, 1.8, 2.4, 0, 26, -14, steelDarkMat, 0x00f3ff);
+        addFactoryBox(2.4, 1.8, 56, 14, 30, 0, steelDarkMat, 0xff007f);
+
+        // Bounce Pads on North & Side Catwalks
+        addFactoryBox(3.4, 0.45, 3.4, 0, 0.65, -10.5, bounceMat, 0x34d399, 0, 0, 0, { isBouncePad: true });
+        addFactoryBox(3.4, 0.45, 3.4, -23, 2.65, 0, bounceMat, 0x34d399, 0, 0, 0, { isBouncePad: true });
+        addFactoryBox(3.4, 0.45, 3.4, 23, 2.65, 0, bounceMat, 0x34d399, 0, 0, 0, { isBouncePad: true });
+
+        // 6. GIANT ROTATING INDUSTRIAL FACTORY GEARS IN THE BACKGROUND VOID
+        const gearSpecs = [
+            { x: -55, y: 12, z: -45, r: 16, spd: 0.22, col: 0x1e293b },
+            { x: 55, y: -8, z: -45, r: 22, spd: -0.16, col: 0x162238 },
+            { x: 0, y: -28, z: -65, r: 28, spd: 0.12, col: 0x1e293b }
+        ];
+        gearSpecs.forEach((g) => {
+            const gearGroup = new THREE.Group();
+            gearGroup.position.set(g.x, g.y, g.z);
+            const rim = new THREE.Mesh(
+                new THREE.TorusGeometry(g.r, 1.2, 8, 24),
+                new THREE.MeshLambertMaterial({ color: g.col })
+            );
+            gearGroup.add(rim);
+            for (let t = 0; t < 12; t++) {
+                const ang = (t / 12) * Math.PI * 2;
+                const tooth = new THREE.Mesh(
+                    new THREE.BoxGeometry(2.4, 3.2, 2.2),
+                    new THREE.MeshLambertMaterial({ color: g.col })
+                );
+                tooth.position.set(Math.cos(ang) * (g.r + 1.4), Math.sin(ang) * (g.r + 1.4), 0);
+                tooth.rotation.z = ang;
+                gearGroup.add(tooth);
+            }
+            factoryGroup.add(gearGroup);
+            animatedGears.push({ mesh: gearGroup, speed: g.spd });
+        });
+    }
+    buildVastFactoryHub();
+
+    // ----------------------------------------------------------------------------
+    // 3. INTERACTIVE IN-WORLD 3D FACTORY CONTROL TERMINAL (On Central Pillar Deck)
+    // ----------------------------------------------------------------------------
+    const terminal3DButtons = []; // { mesh, action, label }
+    const terminalCanvas = document.createElement('canvas');
+    terminalCanvas.width = 512;
+    terminalCanvas.height = 320;
+    const tCtx = terminalCanvas.getContext('2d');
+    const terminalTex = new THREE.CanvasTexture(terminalCanvas);
+
+    function buildInWorld3DTerminal() {
+        const consoleGroup = new THREE.Group();
+        // Placed prominently on the South Central Catwalk right in front of spawn!
+        consoleGroup.position.set(0, 0.5, 5.4);
+        scene.add(consoleGroup);
+
+        // Pedestal Base
+        const pedestal = new THREE.Mesh(
+            new THREE.BoxGeometry(2.6, 1.3, 0.9),
+            new THREE.MeshLambertMaterial({ color: 0x0f172a })
+        );
+        pedestal.position.y = 0.65;
+        consoleGroup.add(pedestal);
+
+        // Main Holographic Monitor Screen
+        const screenMesh = new THREE.Mesh(
+            new THREE.PlaneGeometry(2.4, 1.45),
+            new THREE.MeshBasicMaterial({ map: terminalTex })
+        );
+        screenMesh.position.set(0, 2.05, 0.15);
+        screenMesh.rotation.x = -0.15;
+        consoleGroup.add(screenMesh);
+
+        // Screen Frame
+        const frame = new THREE.Mesh(
+            new THREE.BoxGeometry(2.55, 1.6, 0.14),
+            new THREE.MeshLambertMaterial({ color: 0x1e293b })
+        );
+        frame.position.set(0, 2.05, 0.06);
+        frame.rotation.x = -0.15;
+        consoleGroup.add(frame);
+
+        // Diegetic 3D Interactive Physical Buttons (Clickable with Mouse Crosshair OR VR Hand/Laser!)
+        const btnSpecs = [
+            { x: -0.92, y: 1.15, z: 0.48, col: 0x00f3ff, action: 'new_code', text: 'NEW CODE' },
+            { x: -0.31, y: 1.15, z: 0.48, col: 0xf59e0b, action: 'cycle_time', text: 'TIME: ∞' },
+            { x: 0.31,  y: 1.15, z: 0.48, col: 0xf43f5e, action: 'cycle_mode', text: 'MODE' },
+            { x: 0.92,  y: 1.15, z: 0.48, col: 0x10b981, action: 'start_match', text: 'START / HUB' }
+        ];
+
+        btnSpecs.forEach((b) => {
+            const btnGeo = new THREE.BoxGeometry(0.54, 0.24, 0.18);
+            const btnMat = new THREE.MeshBasicMaterial({ color: b.col });
+            const btnMesh = new THREE.Mesh(btnGeo, btnMat);
+            btnMesh.position.set(b.x, b.y, b.z);
+            btnMesh.rotation.x = -0.35;
+            consoleGroup.add(btnMesh);
+            terminal3DButtons.push({ mesh: btnMesh, action: b.action, label: b.text });
+        });
+    }
+    buildInWorld3DTerminal();
+
+    function formatDuration(sec) {
+        if (sec < 0) return 'INFINITE (∞)';
+        if (sec >= 60) return `${Math.floor(sec / 60)}m ${sec % 60 > 0 ? (sec % 60) + 's' : ''}`.trim();
+        return `${sec}s`;
+    }
+
+    function update3DTerminalScreen() {
+        tCtx.fillStyle = '#040914';
+        tCtx.fillRect(0, 0, 512, 320);
+        tCtx.strokeStyle = '#00f3ff';
+        tCtx.lineWidth = 6;
+        tCtx.strokeRect(6, 6, 500, 308);
+
+        tCtx.fillStyle = '#00f3ff';
+        tCtx.font = 'bold 24px Orbitron, monospace';
+        tCtx.fillText('FACTORY CORE // TERMINAL', 22, 42);
+
+        tCtx.fillStyle = '#f8fafc';
+        tCtx.font = 'bold 26px monospace';
+        tCtx.fillText(`ROOM: ${currentRoomCode}`, 22, 92);
+
+        tCtx.fillStyle = '#fbbf24';
+        tCtx.fillText(`TIME: ${gameState.duration < 0 ? 'INFINITE (∞)' : Math.ceil(gameState.timeLeft) + 's'}`, 22, 138);
+
+        const isHub = gameState.mode === 'hub';
+        tCtx.fillStyle = isHub ? '#34d399' : '#fb7185';
+        tCtx.fillText(`MODE: ${gameState.mode.toUpperCase()} ${isHub ? '(SAFE)' : '(COMBAT)'}`, 22, 184);
+
+        tCtx.fillStyle = '#94a3b8';
+        tCtx.font = 'bold 18px monospace';
+        tCtx.fillText(`BOTS CONNECTED: ${1 + remotePlayers.size}`, 22, 230);
+
+        tCtx.fillStyle = '#38bdf8';
+        tCtx.font = 'bold 16px monospace';
+        tCtx.fillText('[NEW CODE]  [TIME]  [MODE]  [START/HUB]', 22, 286);
+        terminalTex.needsUpdate = true;
+    }
+
+    // ----------------------------------------------------------------------------
+    // 4. CYBER-ROBOT AVATAR, INTEGRATED SCYTHE & IN-VR WRIST MONITOR
+    // ----------------------------------------------------------------------------
+    function createCyberScytheModel(accentHex = '#00f3ff') {
+        const group = new THREE.Group();
+        const accentColor = new THREE.Color(accentHex);
+
+        const housingMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+        const emitter = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.26), housingMat);
+        emitter.position.set(0, 0, -0.06);
+        group.add(emitter);
+
+        const coreMat = new THREE.MeshBasicMaterial({ color: accentColor });
+        const core = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.03, 0.2), coreMat);
+        core.position.set(0, 0.045, -0.06);
+        group.add(core);
+
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 0.62, 8), housingMat);
+        shaft.rotation.x = Math.PI / 2;
+        shaft.position.set(0, 0, -0.42);
+        group.add(shaft);
+
+        const bladeShape = new THREE.Shape();
+        bladeShape.moveTo(0, 0);
+        bladeShape.quadraticCurveTo(0.26, 0.16, 0.48, -0.18);
+        bladeShape.quadraticCurveTo(0.24, 0.04, 0, -0.07);
+        bladeShape.closePath();
+
+        const bladeGeo = new THREE.ExtrudeGeometry(bladeShape, {
+            depth: 0.014, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 2
+        });
+        const bladeMat = new THREE.MeshBasicMaterial({ color: accentColor });
+        const bladeMesh = new THREE.Mesh(bladeGeo, bladeMat);
+        bladeMesh.rotation.y = Math.PI / 2;
+        bladeMesh.rotation.z = -0.25;
+        bladeMesh.position.set(0.007, 0.02, -0.68);
+        group.add(bladeMesh);
+
+        return { group, bladeMat, coreMat };
+    }
+
+    function createRobotAvatar(accentHex = '#00f3ff', isLocal = false) {
+        const root = new THREE.Group();
+        const accentColor = new THREE.Color(accentHex);
+
+        const armorMat = new THREE.MeshLambertMaterial({ color: 0x162035 });
+        const darkJointMat = new THREE.MeshLambertMaterial({ color: 0x090d16 });
+        const visorMat = new THREE.MeshBasicMaterial({ color: accentColor });
+
+        const headGroup = new THREE.Group();
+        const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.3), armorMat);
+        const visor = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.08, 0.04), visorMat);
+        visor.position.set(0, 0.02, -0.145);
+        headGroup.add(helmet, visor);
+        if (!isLocal) root.add(headGroup);
+
+        const torsoGroup = new THREE.Group();
+        const chest = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.52, 0.32), armorMat);
+        chest.position.y = -0.36;
+        const reactorCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), visorMat);
+        reactorCore.position.set(0, -0.32, -0.16);
+        const shoulderL = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), darkJointMat);
+        shoulderL.position.set(-0.27, -0.18, 0);
+        const shoulderR = shoulderL.clone();
+        shoulderR.position.x = 0.27;
+        torsoGroup.add(chest, reactorCore, shoulderL, shoulderR);
+        if (!isLocal) root.add(torsoGroup);
+
+        const leftHand = new THREE.Group();
+        const fistMesh = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.12, 0.18), armorMat);
+        const knuckleGlow = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.04, 0.05), visorMat);
+        knuckleGlow.position.set(0, 0.02, -0.08);
+        leftHand.add(fistMesh, knuckleGlow);
+        root.add(leftHand);
+
+        const rightHand = new THREE.Group();
+        const scytheRig = createCyberScytheModel(accentHex);
+        rightHand.add(scytheRig.group);
+        root.add(rightHand);
+
+        const projectileScythe = createCyberScytheModel(accentHex).group;
+        projectileScythe.visible = false;
+        scene.add(projectileScythe);
+
+        const tetherGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+        const tetherMat = new THREE.LineBasicMaterial({ color: accentColor });
+        const tetherLine = new THREE.Line(tetherGeo, tetherMat);
+        tetherLine.frustumCulled = false;
+        tetherLine.visible = false;
+        scene.add(tetherLine);
+
+        return {
+            root, headGroup, torsoGroup, leftHand, rightHand,
+            scytheRig, projectileScythe, tetherLine, visorMat,
+            setColor(newHex) {
+                const c = new THREE.Color(newHex);
+                visorMat.color.copy(c);
+                scytheRig.bladeMat.color.copy(c);
+                scytheRig.coreMat.color.copy(c);
+                tetherMat.color.copy(c);
+            }
+        };
+    }
+
+    let playerColor = '#00f3ff';
+    const localAvatar = createRobotAvatar(playerColor, true);
+    playerRig.add(localAvatar.root);
+
+    // In-VR Left Forearm Wrist HUD
+    const wristCanvas = document.createElement('canvas');
+    wristCanvas.width = 512;
+    wristCanvas.height = 256;
+    const wristCtx = wristCanvas.getContext('2d');
+    const wristTexture = new THREE.CanvasTexture(wristCanvas);
+    const wristScreen = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.16, 0.08),
+        new THREE.MeshBasicMaterial({ map: wristTexture, side: THREE.DoubleSide })
+    );
+    wristScreen.position.set(0, 0.09, 0.02);
+    wristScreen.rotation.x = -Math.PI / 3;
+    localAvatar.leftHand.add(wristScreen);
+
+    function updateWristDisplay() {
+        wristCtx.fillStyle = '#040914';
+        wristCtx.fillRect(0, 0, 512, 256);
+        wristCtx.strokeStyle = playerColor;
+        wristCtx.lineWidth = 8;
+        wristCtx.strokeRect(6, 6, 500, 244);
+
+        wristCtx.fillStyle = playerColor;
+        wristCtx.font = 'bold 26px Orbitron, monospace';
+        wristCtx.fillText('CYBER-TAG // FACTORY OS', 22, 46);
+
+        wristCtx.fillStyle = '#e2e8f0';
+        wristCtx.font = 'bold 26px monospace';
+        wristCtx.fillText(`ROOM: ${currentRoomCode}`, 22, 92);
+        wristCtx.fillText(`MODE: ${gameState.mode.toUpperCase()}`, 22, 136);
+
+        const timeStr = gameState.duration < 0 ? 'INFINITE' : `${Math.ceil(gameState.timeLeft)}s`;
+        wristCtx.fillStyle = gameState.mode === 'hub' ? '#34d399' : '#fb7185';
+        wristCtx.fillText(`TIME: ${timeStr}  HP: ${localHp}`, 22, 182);
+        wristTexture.needsUpdate = true;
+    }
+
+    // ----------------------------------------------------------------------------
+    // 5. GAMEMODE, HUB SAFE-ZONE & ADMIN STATE
+    // ----------------------------------------------------------------------------
+    const TIME_PRESETS = [60, 120, 300, 600, -1]; // -1 = Infinite
+    const gameState = {
+        mode: 'hub',       // 'hub' (Safe Zone) | 'infection' | 'ffa'
+        role: 'hunter',    // 'hunter' | 'runner'
+        duration: -1,      // Default Infinite in Factory Hub
+        timeLeft: -1
+    };
+    let localHp = 100;
+    let localScore = 0;
+
+    const adminState = {
+        unlocked: false,
+        godMode: false,
+        flyMode: false,
+        hoverMode: false,
+        hoverY: 2.0,
+        noclip: false
+    };
+    const dummyBots = [];
+
+    function hasScythePermission() {
+        // In Factory Hub Safe Zone, everyone has their built-in scythe for grappling & swinging (no player damage!)
+        if (gameState.mode === 'hub') return true;
+        if (adminState.unlocked && adminState.godMode) return true;
+        if (gameState.mode === 'infection') return gameState.role === 'hunter';
+        return true;
+    }
+
+    function applyModeAndRole(mode, role = 'hunter') {
+        gameState.mode = mode;
+        gameState.role = role;
+        if (mode === 'hub') {
+            playerRig.scale.set(1.0, 1.0, 1.0);
+            localAvatar.setColor(playerColor);
+            localAvatar.scytheRig.group.visible = true;
+            localHp = 100;
+        } else if (mode === 'infection') {
+            if (role === 'hunter') {
+                playerRig.scale.set(1.36, 1.36, 1.36);
+                localAvatar.setColor('#ff1744');
+                localAvatar.scytheRig.group.visible = true;
+                localHp = 250;
+            } else {
+                playerRig.scale.set(1.0, 1.0, 1.0);
+                localAvatar.setColor(playerColor);
+                releaseScytheHook();
+                scytheState.mode = 'attached';
+                localAvatar.scytheRig.group.visible = false;
+                localAvatar.projectileScythe.visible = false;
+                localAvatar.tetherLine.visible = false;
+                localHp = 100;
+            }
+        } else {
+            playerRig.scale.set(1.0, 1.0, 1.0);
+            localAvatar.setColor(playerColor);
+            localAvatar.scytheRig.group.visible = true;
+            localHp = 100;
+        }
+        syncAllDisplays();
+    }
+
+    function startOrResetMode(chosenMode, broadcast = true) {
+        gameState.mode = chosenMode;
+        gameState.timeLeft = gameState.duration;
+
+        if (chosenMode === 'hub') {
+            applyModeAndRole('hub', 'hunter');
+            showEventBanner('FACTORY HUB // SAFE ZONE (NO PLAYER DAMAGE)');
+            if (broadcast) {
+                broadcastPacket({ type: 'state_sync', mode: 'hub', duration: gameState.duration, timeLeft: gameState.timeLeft, hunterId: 'ALL' });
+            }
+            return;
+        }
+
+        // Respawn onto Central Pillar Catwalk
+        playerRig.position.set((Math.random() - 0.5) * 6, 1.0, 9.5);
+        playerVel.set(0, 0, 0);
+
+        if (chosenMode === 'infection') {
+            const allIds = ['LOCAL', ...Array.from(remotePlayers.keys())];
+            const chosenHunter = allIds[Math.floor(Math.random() * allIds.length)];
+            applyModeAndRole('infection', chosenHunter === 'LOCAL' ? 'hunter' : 'runner');
+            showEventBanner(chosenHunter === 'LOCAL' ? 'YOU ARE THE SCYTHE MONSTER!' : 'RUN! EVADE THE SCYTHE MONSTER!');
+            if (broadcast) {
+                broadcastPacket({ type: 'state_sync', mode: 'infection', duration: gameState.duration, timeLeft: gameState.timeLeft, hunterId: chosenHunter });
+            }
+        } else {
+            applyModeAndRole('ffa', 'hunter');
+            showEventBanner('FFA SCYTHE COMBAT ACTIVE!');
+            if (broadcast) {
+                broadcastPacket({ type: 'state_sync', mode: 'ffa', duration: gameState.duration, timeLeft: gameState.timeLeft, hunterId: 'ALL' });
+            }
+        }
+    }
+
+    function handleTerminalAction(action) {
+        audio.playTerminalBeep();
+        if (action === 'new_code') {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = 'HUB-';
+            for (let i = 0; i < 4; i++) code += chars.charAt(Math.floor(Math.random() * chars.length));
+            document.getElementById('roomCodeInput').value = code;
+            connectToRoom(code);
+            showEventBanner(`CREATED ROOM: ${code}`);
+        } else if (action === 'cycle_time') {
+            const idx = TIME_PRESETS.indexOf(gameState.duration);
+            const next = TIME_PRESETS[(idx + 1) % TIME_PRESETS.length];
+            gameState.duration = next;
+            gameState.timeLeft = next;
+            showEventBanner(`ROUND TIME SET: ${formatDuration(next)}`);
+            broadcastPacket({ type: 'state_sync', mode: gameState.mode, duration: gameState.duration, timeLeft: gameState.timeLeft });
+            syncAllDisplays();
+        } else if (action === 'cycle_mode') {
+            const order = ['hub', 'infection', 'ffa'];
+            const nextMode = order[(order.indexOf(gameState.mode) + 1) % order.length];
+            gameState.mode = nextMode;
+            showEventBanner(`SELECTED MODE: ${nextMode.toUpperCase()}`);
+            syncAllDisplays();
+        } else if (action === 'start_match') {
+            startOrResetMode(gameState.mode, true);
+        }
+    }
+
+    function syncAllDisplays() {
+        const timeStr = gameState.duration < 0 ? '∞' : `${Math.ceil(gameState.timeLeft)}s`;
+        document.getElementById('hudRoomCode').textContent = currentRoomCode;
+        document.getElementById('hudModeTimer').textContent = `${gameState.mode.toUpperCase()} // ${timeStr}`;
+        const roleLabel = gameState.mode === 'hub' ? 'SAFE' : (adminState.godMode ? 'GOD' : gameState.role.toUpperCase());
+        document.getElementById('hudRoleBots').textContent = `${roleLabel} // ${1 + remotePlayers.size + dummyBots.length}`;
+        document.getElementById('drawerTimeLabel').textContent = formatDuration(gameState.duration);
+
+        // Sync Drawer preset highlights
+        document.querySelectorAll('#timePresetGrid .time-btn').forEach((b) => {
+            const active = Number(b.dataset.time) === gameState.duration;
+            b.className = active
+                ? 'time-btn py-2 rounded-lg bg-amber-500/25 border border-amber-400 font-cyber text-xs text-amber-200 font-bold'
+                : 'time-btn py-2 rounded-lg bg-slate-950 border border-slate-700 font-cyber text-xs text-slate-300';
+        });
+        document.querySelectorAll('#drawerModeGrid .dmode-btn').forEach((b) => {
+            const active = b.dataset.mode === gameState.mode;
+            b.className = active
+                ? 'dmode-btn p-2.5 rounded-lg bg-cyan-500/20 border border-cyan-400 text-left'
+                : 'dmode-btn p-2.5 rounded-lg bg-slate-950 border border-slate-700 text-left';
+        });
+
+        update3DTerminalScreen();
+        updateWristDisplay();
+    }
+
+    // ----------------------------------------------------------------------------
+    // 6. AUTO-MULTIPLAYER PEERJS NETWORKING (Joins HUB-01 Immediately on Load)
+    // ----------------------------------------------------------------------------
+    const remotePlayers = new Map();
+    let peer = null;
+    let currentRoomCode = 'HUB-01';
+    const PEER_PREFIX = 'CYBERFACTORY-';
+    let signalingTimer = null;
+
+    function getClientSuffix() {
+        return Math.random().toString(36).substring(2, 6).toUpperCase();
+    }
+
+    function connectToRoom(roomCode) {
+        const cleanRoom = (roomCode || 'HUB-01').trim().toUpperCase().replace(/[^A-Z0-9-]/g, '');
+        currentRoomCode = cleanRoom || 'HUB-01';
+        document.getElementById('roomCodeInput').value = currentRoomCode;
+
+        // Clear old peers
+        remotePlayers.forEach((_, pid) => removeRemotePlayer(pid));
+        if (signalingTimer) clearTimeout(signalingTimer);
+        if (peer) {
+            try { peer.destroy(); } catch (e) {}
+            peer = null;
+        }
+
+        const netEl = document.getElementById('hudNetStatus');
+        netEl.textContent = 'LINKING...';
+        netEl.className = 'font-cyber text-xs font-bold text-amber-300';
+        syncAllDisplays();
+
+        if (typeof Peer === 'undefined') {
+            netEl.textContent = 'SOLO READY';
+            netEl.className = 'font-cyber text-xs font-bold text-cyan-300';
+            return;
+        }
+
+        // Deterministic Host ID + Client Suffix so multiple players auto-discover each other in the same room!
+        const hostPeerId = `${PEER_PREFIX}${currentRoomCode}-HOST`;
+        const myUniqueId = `${PEER_PREFIX}${currentRoomCode}-${getClientSuffix()}`;
+
+        let settled = false;
+        peer = new Peer(myUniqueId, {
+            secure: true,
+            config: {
+                iceServers: [
+                    { urls: 'stun:stun.l.google.com:19302' },
+                    { urls: 'stun:stun1.l.google.com:19302' }
+                ]
+            }
+        });
+
+        signalingTimer = setTimeout(() => {
+            if (!settled) {
+                settled = true;
+                netEl.textContent = 'LOCAL HUB READY';
+                netEl.className = 'font-cyber text-xs font-bold text-cyan-300';
+            }
+        }, 3800);
+
+        peer.on('open', () => {
+            if (!settled) {
+                settled = true;
+                clearTimeout(signalingTimer);
+            }
+            netEl.textContent = 'ONLINE (P2P)';
+            netEl.className = 'font-cyber text-xs font-bold text-emerald-400';
+
+            // Try claiming or connecting to the Room Host beacon so everyone meshes together!
+            const hostBeacon = new Peer(hostPeerId, {
+                secure: true,
+                config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }
+            });
+            hostBeacon.on('open', () => {
+                // We are the Room Host! Listen for incoming players and introduce them to all peers
+                hostBeacon.on('connection', (incoming) => {
+                    incoming.on('open', () => {
+                        const existingPeers = Array.from(remotePlayers.keys());
+                        incoming.send({ type: 'peer_list', peers: [peer.id, ...existingPeers] });
+                        // Connect our gameplay peer to the newcomer
+                        if (!remotePlayers.has(incoming.peer) && incoming.peer !== peer.id) {
+                            const c = peer.connect(incoming.peer, { reliable: false });
+                            setupPeerConnection(c);
+                        }
+                    });
+                });
+            });
+            hostBeacon.on('error', () => {
+                // Host already exists! Connect to hostBeacon to receive the active peer list
+                const lookupConn = peer.connect(hostPeerId, { reliable: true });
+                lookupConn.on('data', (msg) => {
+                    if (msg && msg.type === 'peer_list' && Array.isArray(msg.peers)) {
+                        msg.peers.forEach((pid) => {
+                            if (pid !== peer.id && !remotePlayers.has(pid)) {
+                                setupPeerConnection(peer.connect(pid, { reliable: false }));
+                            }
+                        });
+                    }
+                });
+            });
+        });
+
+        peer.on('connection', (conn) => {
+            setupPeerConnection(conn);
+        });
+
+        peer.on('error', () => {
+            if (!settled) {
+                settled = true;
+                clearTimeout(signalingTimer);
+                netEl.textContent = 'LOCAL HUB READY';
+                netEl.className = 'font-cyber text-xs font-bold text-cyan-300';
+            }
+        });
+    }
+
+    function setupPeerConnection(conn) {
+        conn.on('open', () => {
+            if (!remotePlayers.has(conn.peer)) {
+                const avatar = createRobotAvatar('#ff007f', false);
+                scene.add(avatar.root);
+                remotePlayers.set(conn.peer, {
+                    conn, avatar, color: '#ff007f',
+                    headPos: new THREE.Vector3(0, 2.2, 9.5),
+                    headQuat: new THREE.Quaternion(),
+                    leftPos: new THREE.Vector3(-0.3, 1.8, 9.2),
+                    leftQuat: new THREE.Quaternion(),
+                    rightPos: new THREE.Vector3(0.3, 1.8, 9.2),
+                    rightQuat: new THREE.Quaternion(),
+                    scytheVisible: false,
+                    scythePos: new THREE.Vector3()
+                });
+                syncAllDisplays();
+                showEventBanner('ROBOT JOINED FACTORY HUB!');
+
+                const others = Array.from(remotePlayers.keys()).filter(id => id !== conn.peer);
+                if (others.length > 0) {
+                    conn.send({ type: 'peer_list', peers: others });
+                }
+            }
+        });
+        conn.on('data', (data) => handleNetworkPacket(conn.peer, data));
+        conn.on('close', () => removeRemotePlayer(conn.peer));
+        conn.on('error', () => removeRemotePlayer(conn.peer));
+    }
+
+    function removeRemotePlayer(peerId) {
+        const rp = remotePlayers.get(peerId);
+        if (rp) {
+            scene.remove(rp.avatar.root);
+            scene.remove(rp.avatar.projectileScythe);
+            scene.remove(rp.avatar.tetherLine);
+            remotePlayers.delete(peerId);
+            syncAllDisplays();
+        }
+    }
+
+    function handleNetworkPacket(senderId, msg) {
+        if (!msg || !msg.type) return;
+        if (msg.type === 'peer_list' && Array.isArray(msg.peers)) {
+            msg.peers.forEach((pid) => {
+                if (peer && pid !== peer.id && !remotePlayers.has(pid)) {
+                    setupPeerConnection(peer.connect(pid, { reliable: false }));
+                }
+            });
+            return;
+        }
+        const rp = remotePlayers.get(senderId);
+        if (!rp) return;
+
+        if (msg.type === 'pose') {
+            if (msg.col && msg.col !== rp.color) {
+                rp.color = msg.col;
+                rp.avatar.setColor(msg.col);
+            }
+            rp.headPos.fromArray(msg.hP);
+            rp.headQuat.fromArray(msg.hQ);
+            rp.leftPos.fromArray(msg.lP);
+            rp.leftQuat.fromArray(msg.lQ);
+            rp.rightPos.fromArray(msg.rP);
+            rp.rightQuat.fromArray(msg.rQ);
+            rp.scytheVisible = !!msg.sV;
+            if (msg.sP) rp.scythePos.fromArray(msg.sP);
+        } else if (msg.type === 'state_sync') {
+            gameState.duration = msg.duration ?? gameState.duration;
+            gameState.timeLeft = msg.timeLeft ?? gameState.timeLeft;
+            if (msg.mode) {
+                if (msg.mode === 'infection') {
+                    const amHunter = peer && msg.hunterId === peer.id;
+                    applyModeAndRole('infection', amHunter ? 'hunter' : 'runner');
+                } else {
+                    applyModeAndRole(msg.mode, 'hunter');
+                }
+            }
+            syncAllDisplays();
+        } else if (msg.type === 'yank') {
+            if (adminState.godMode) return;
+            // Grappling & yanking players works everywhere (including playful pulls in the Hub!)
+            const pullVec = new THREE.Vector3().fromArray(msg.impulse);
+            playerVel.add(pullVec);
+            showEventBanner('HOOKED BY SCYTHE TETHER!');
+            audio.playLatch(true);
+            pulseHaptics(leftController, 0.9, 120);
+            pulseHaptics(rightController, 0.9, 120);
+        } else if (msg.type === 'hack_hit') {
+            // HUB SAFE-ZONE PROTECTION: No player damage in Factory Hub!
+            if (gameState.mode === 'hub' || adminState.godMode) {
+                const hitPos = new THREE.Vector3();
+                camera.getWorldPosition(hitPos);
+                spawnBurst(hitPos, 0x00f3ff, 14, false);
+                audio.playSafeSpark();
+                return;
+            }
+            const kb = new THREE.Vector3().fromArray(msg.knockback);
+            playerVel.add(kb);
+            const hitPos = new THREE.Vector3();
+            camera.getWorldPosition(hitPos);
+            spawnBurst(hitPos, 0xdc2626, 28, true);
+
+            if (gameState.mode === 'infection' && gameState.role === 'runner') {
+                applyModeAndRole('infection', 'hunter');
+                triggerDamageGlitch('INFECTED! YOU ARE NOW A SCYTHE MONSTER!');
+            } else {
+                localHp -= 50;
+                if (localHp <= 0) {
+                    localHp = 100;
+                    playerRig.position.set((Math.random() - 0.5) * 6, 1.0, 9.5);
+                    playerVel.set(0, 0, 0);
+                    triggerDamageGlitch('CHASSIS DESTROYED // RESPAWNING');
+                } else {
+                    triggerDamageGlitch(`HACKED! -50 HP (${localHp} LEFT)`);
+                }
+            }
+            syncAllDisplays();
+            audio.playHackedHit();
+        }
+    }
+
+    function broadcastPacket(obj) {
+        remotePlayers.forEach((rp) => {
+            if (rp.conn && rp.conn.open) rp.conn.send(obj);
+        });
+    }
+
+    // ----------------------------------------------------------------------------
+    // 7. WEBXR CONTROLLERS, GORILLA LOCOMOTION, SCYTHE HOOK & 3D TERMINAL INTERACTION
+    // ----------------------------------------------------------------------------
+    const controller0 = renderer.xr.getController(0);
+    const controller1 = renderer.xr.getController(1);
+    playerRig.add(controller0, controller1);
+    let leftController = controller0;
+    let rightController = controller1;
+
+    [controller0, controller1].forEach((ctrl) => {
+        ctrl.addEventListener('connected', (e) => {
+            ctrl.userData.gamepad = e.data.gamepad;
+            if (e.data.handedness === 'left') leftController = ctrl;
+            if (e.data.handedness === 'right') rightController = ctrl;
+        });
+        ctrl.addEventListener('selectstart', () => {
+            if (ctrl === rightController) {
+                // Check if pointing/poking a 3D Terminal Button first
+                if (!tryActivate3DTerminalFromHand(localAvatar.rightHand)) {
+                    scytheState.triggerHeld = true;
+                    if (scytheState.mode === 'attached') launchScytheHook();
+                }
+            } else {
+                tryActivate3DTerminalFromHand(localAvatar.leftHand);
+            }
+        });
+        ctrl.addEventListener('selectend', () => {
+            if (ctrl === rightController) {
+                scytheState.triggerHeld = false;
+                releaseScytheHook();
+            }
+        });
+    });
+
+    function tryActivate3DTerminalFromHand(handObj) {
+        const handWorld = new THREE.Vector3();
+        handObj.getWorldPosition(handWorld);
+        for (let i = 0; i < terminal3DButtons.length; i++) {
+            const btn = terminal3DButtons[i];
+            const btnWorld = new THREE.Vector3();
+            btn.mesh.getWorldPosition(btnWorld);
+            if (handWorld.distanceTo(btnWorld) < 0.75) {
+                handleTerminalAction(btn.action);
+                pulseHaptics(rightController, 0.8, 60);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    function pulseHaptics(controller, intensity = 0.7, durationMs = 60) {
+        const gp = controller && controller.userData && controller.userData.gamepad;
+        if (gp && gp.hapticActuators && gp.hapticActuators.length > 0) {
+            gp.hapticActuators[0].pulse(intensity, durationMs).catch(() => {});
+        }
+    }
+
+    const playerVel = new THREE.Vector3();
+    const GRAVITY = -16.5;
+    const PLAYER_RADIUS = 0.36;
+
+    const handTracker = {
+        left: { prevWorld: new THREE.Vector3(), vel: new THREE.Vector3(), init: false, cooldown: 0 },
+        right: { prevWorld: new THREE.Vector3(), vel: new THREE.Vector3(), init: false, cooldown: 0 }
+    };
+
+    const scytheState = {
+        mode: 'attached',
+        triggerHeld: false,
+        pos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        targetPlayerId: null,
+        maxRange: 42,
+        slashCooldown: 0
+    };
+
+    function launchScytheHook() {
+        if (!hasScythePermission()) return;
+        if (scytheState.mode !== 'attached') return;
+        const handWorldPos = new THREE.Vector3();
+        const handWorldQuat = new THREE.Quaternion();
+        localAvatar.rightHand.getWorldPosition(handWorldPos);
+        localAvatar.rightHand.getWorldQuaternion(handWorldQuat);
+
+        const dir = new THREE.Vector3(0, 0, -1);
+        if (!renderer.xr.isPresenting) {
+            camera.getWorldDirection(dir);
+        } else {
+            dir.applyQuaternion(handWorldQuat).normalize();
+            dir.addScaledVector(handTracker.right.vel, 0.08).normalize();
+        }
+
+        scytheState.mode = 'flying';
+        scytheState.pos.copy(handWorldPos).addScaledVector(dir, 0.5);
+        scytheState.vel.copy(dir).multiplyScalar(54);
+        scytheState.targetPlayerId = null;
+
+        localAvatar.scytheRig.group.visible = false;
+        localAvatar.projectileScythe.visible = true;
+        localAvatar.tetherLine.visible = true;
+
+        audio.playScytheThrow();
+        pulseHaptics(rightController, 0.85, 80);
+    }
+
+    function releaseScytheHook() {
+        if (scytheState.mode === 'flying' || scytheState.mode === 'grapple_wall' || scytheState.mode === 'grapple_player') {
+            scytheState.mode = 'returning';
+            scytheState.targetPlayerId = null;
+            audio.setReelHum(false);
+        }
+    }
+
+    // ----------------------------------------------------------------------------
+    // 8. DESKTOP CONTROLS + AUTOMATIC VR DETECTION ON FIRST USER GESTURE
+    // ----------------------------------------------------------------------------
+    const keys = {};
+    let desktopYaw = 0;
+    let desktopPitch = 0;
+    let vrAutoAttempted = false;
+
+    async function tryLaunchWebXR(silent = false) {
+        if (renderer.xr.isPresenting) return;
+        if (!('xr' in navigator)) {
+            if (!silent) showEventBanner('WEBXR NOT DETECTED - PLAYING DESKTOP MODE');
+            return;
+        }
+        try {
+            const supported = await navigator.xr.isSessionSupported('immersive-vr');
+            if (!supported) {
+                if (!silent) showEventBanner('NO VR HEADSET DETECTED - DESKTOP MODE ACTIVE');
+                return;
+            }
+            const session = await navigator.xr.requestSession('immersive-vr', {
+                optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking']
+            });
+            await renderer.xr.setSession(session);
+            document.getElementById('hudOverlay').classList.add('hidden');
+            session.addEventListener('end', () => {
+                document.getElementById('hudOverlay').classList.remove('hidden');
+            });
+        } catch (err) {
+            if (!silent) showEventBanner('VR SESSION BLOCKED - USE DESKTOP CONTROLS');
+        }
+    }
+
+    // Auto-check VR headset availability on load & update button label
+    if ('xr' in navigator) {
+        navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
+            const btn = document.getElementById('vrAutoBtn');
+            if (supported) {
+                btn.textContent = 'ENTER VR (HEADSET READY)';
+                // Attempt immediate auto-switch if allowed by browser flags
+                tryLaunchWebXR(true);
+            } else {
+                btn.textContent = 'DESKTOP MODE';
+            }
+        }).catch(() => {});
+    }
+
+    window.addEventListener('keydown', (e) => {
+        if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+        keys[e.code] = true;
+        if (e.code === 'KeyF' && !renderer.xr.isPresenting) triggerDesktopMeleeSlash();
+        if (e.code === 'KeyT') toggleDrawer('terminalDrawer');
+        if (e.code === 'Backquote') { e.preventDefault(); toggleDrawer('adminModal'); }
+    });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    renderer.domElement.addEventListener('click', () => {
+        audio.init();
+        // Auto-switch to VR on first canvas interaction if a VR headset is connected!
+        if (!vrAutoAttempted && !renderer.xr.isPresenting) {
+            vrAutoAttempted = true;
+            tryLaunchWebXR(true);
+        }
+        if (renderer.xr.isPresenting) return;
+
+        // Check if aiming at one of the 3D Factory Terminal buttons!
+        const ray = new THREE.Raycaster();
+        ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+        const hits = ray.intersectObjects(terminal3DButtons.map(b => b.mesh), false);
+        if (hits.length > 0 && hits[0].distance < 7.5) {
+            const matched = terminal3DButtons.find(b => b.mesh === hits[0].object);
+            if (matched) {
+                handleTerminalAction(matched.action);
+                return;
+            }
+        }
+
+        if (document.pointerLockElement !== renderer.domElement) {
+            renderer.domElement.requestPointerLock();
+        }
+    });
+
+    window.addEventListener('mousemove', (e) => {
+        if (document.pointerLockElement === renderer.domElement && !renderer.xr.isPresenting) {
+            desktopYaw -= e.movementX * 0.0022;
+            desktopPitch = Math.max(-1.45, Math.min(1.45, desktopPitch - e.movementY * 0.0022));
+        }
+    });
+
+    window.addEventListener('mousedown', (e) => {
+        if (renderer.xr.isPresenting || document.pointerLockElement !== renderer.domElement) return;
+        if (e.button === 0) {
+            // Check 3D Terminal click while pointer-locked
+            const ray = new THREE.Raycaster();
+            ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+            const hits = ray.intersectObjects(terminal3DButtons.map(b => b.mesh), false);
+            if (hits.length > 0 && hits[0].distance < 7.5) {
+                const matched = terminal3DButtons.find(b => b.mesh === hits[0].object);
+                if (matched) {
+                    handleTerminalAction(matched.action);
+                    return;
+                }
+            }
+            performDesktopGorillaSlap();
+        } else if (e.button === 2) {
+            scytheState.triggerHeld = true;
+            launchScytheHook();
+        }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+        if (e.button === 2) {
+            scytheState.triggerHeld = false;
+            releaseScytheHook();
+        }
+    });
+    window.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    let desktopSwingAnim = 0;
+    function triggerDesktopMeleeSlash() {
+        if (!hasScythePermission() || scytheState.mode !== 'attached') return;
+        desktopSwingAnim = 1.0;
+        audio.playSlash();
+        checkScytheMeleeHit(true);
+    }
+
+    function performDesktopGorillaSlap() {
+        const camPos = new THREE.Vector3();
+        const camDir = new THREE.Vector3();
+        camera.getWorldPosition(camPos);
+        camera.getWorldDirection(camDir);
+
+        const ray = new THREE.Raycaster(camPos, camDir, 0.1, 2.2);
+        const hits = ray.intersectObjects(colliders.map(c => c.mesh), false);
+        if (hits.length > 0) {
+            const n = hits[0].face.normal.clone().transformDirection(hits[0].object.matrixWorld);
+            playerVel.addScaledVector(n, 7.6);
+            playerVel.y = Math.max(playerVel.y, 6.2);
+            audio.playSlap(1.3);
+        } else if (playerRig.position.y <= 0.65) {
+            const fwd = new THREE.Vector3(camDir.x, 0, camDir.z).normalize();
+            playerVel.addScaledVector(fwd, 6.8);
+            playerVel.y = 7.0;
+            audio.playSlap(1.1);
+        }
+    }
+
+    // ----------------------------------------------------------------------------
+    // 9. COMBAT, HUB SAFE-ZONE & GORILLA LOCOMOTION PHYSICS
+    // ----------------------------------------------------------------------------
+    function triggerDamageGlitch(label) {
+        const overlay = document.getElementById('damageOverlay');
+        overlay.classList.remove('hit-flash');
+        void overlay.offsetWidth;
+        overlay.classList.add('hit-flash');
+        showEventBanner(label);
+    }
+
+    let bannerTimeout = null;
+    function showEventBanner(text) {
+        const banner = document.getElementById('eventBanner');
+        banner.textContent = text;
+        banner.style.opacity = '1';
+        if (bannerTimeout) clearTimeout(bannerTimeout);
+        bannerTimeout = setTimeout(() => { banner.style.opacity = '0'; }, 1800);
+    }
+
+    function checkScytheMeleeHit(forceDesktop = false) {
+        if (!hasScythePermission() || scytheState.slashCooldown > 0) return;
+        const speed = handTracker.right.vel.length();
+        if (!forceDesktop && speed < 3.3) return;
+
+        const bladeTip = new THREE.Vector3(0, 0, -0.75);
+        localAvatar.rightHand.localToWorld(bladeTip);
+
+        // Remote Players
+        remotePlayers.forEach((rp) => {
+            if (bladeTip.distanceTo(rp.headPos) < 1.55) {
+                scytheState.slashCooldown = 0.5;
+                if (gameState.mode === 'hub') {
+                    // Safe Zone: Spark harmlessly & notify player!
+                    spawnBurst(rp.headPos, 0x00f3ff, 14, false);
+                    audio.playSafeSpark();
+                    showEventBanner('HUB SAFE ZONE // NO DAMAGE TO PLAYERS');
+                    if (rp.conn && rp.conn.open) rp.conn.send({ type: 'hack_hit', knockback: [0, 0, 0] });
+                    return;
+                }
+                localScore += 1;
+                spawnBurst(rp.headPos, 0xdc2626, 30, true);
+                const pushDir = new THREE.Vector3().subVectors(rp.headPos, bladeTip).normalize();
+                pushDir.y = 0.45;
+                pushDir.normalize().multiplyScalar(15.5);
+                if (rp.conn && rp.conn.open) rp.conn.send({ type: 'hack_hit', knockback: pushDir.toArray() });
+                audio.playHackedHit();
+                pulseHaptics(rightController, 1.0, 120);
+                showEventBanner(`HACKED BOT! [SCORE: ${localScore}]`);
+            }
+        });
+
+        // Admin-spawned Target Dummy Bots (Can always be slashed for testing!)
+        for (let i = dummyBots.length - 1; i >= 0; i--) {
+            const d = dummyBots[i];
+            if (bladeTip.distanceTo(d.pos) < 1.6) {
+                scytheState.slashCooldown = 0.45;
+                d.hp -= 50;
+                spawnBurst(d.pos, 0xdc2626, 28, true);
+                const kb = new THREE.Vector3().subVectors(d.pos, bladeTip).normalize();
+                kb.y = 0.5;
+                d.vel.addScaledVector(kb, 14);
+                audio.playHackedHit();
+                if (d.hp <= 0) {
+                    dynamicSpawnGroup.remove(d.avatar.root);
+                    dummyBots.splice(i, 1);
+                    showEventBanner('TARGET DUMMY TERMINATED!');
+                } else {
+                    showEventBanner(`DUMMY HIT! (${d.hp} HP)`);
+                }
+                syncAllDisplays();
+            }
+        }
+    }
+
+    const _tmpVec = new THREE.Vector3();
+    const _tmpBox = new THREE.Box3();
+
+    function updateScytheHookSystem(dt) {
+        if (scytheState.slashCooldown > 0) scytheState.slashCooldown -= dt;
+        const rightHandWorld = new THREE.Vector3();
+        localAvatar.rightHand.getWorldPosition(rightHandWorld);
+
+        if (scytheState.mode === 'attached') {
+            localAvatar.scytheRig.group.visible = hasScythePermission();
+            localAvatar.projectileScythe.visible = false;
+            localAvatar.tetherLine.visible = false;
+            audio.setReelHum(false);
+            if (renderer.xr.isPresenting) checkScytheMeleeHit(false);
+            return;
+        }
+
+        localAvatar.tetherLine.geometry.setFromPoints([rightHandWorld, scytheState.pos]);
+        localAvatar.projectileScythe.position.copy(scytheState.pos);
+        localAvatar.projectileScythe.rotation.y += dt * 18;
+
+        if (scytheState.mode === 'flying') {
+            scytheState.pos.addScaledVector(scytheState.vel, dt);
+            if (scytheState.pos.distanceTo(rightHandWorld) > scytheState.maxRange) {
+                scytheState.mode = 'returning';
+                return;
+            }
+
+            // 1. Check Player Hook & Yank (Works in Hub & Matches!)
+            let hookedPeer = null;
+            remotePlayers.forEach((rp, peerId) => {
+                if (scytheState.pos.distanceTo(rp.headPos) < 1.2) hookedPeer = { rp, peerId };
+            });
+
+            if (hookedPeer) {
+                scytheState.mode = 'grapple_player';
+                scytheState.targetPlayerId = hookedPeer.peerId;
+                audio.playLatch(true);
+                pulseHaptics(rightController, 1.0, 110);
+                showEventBanner('PLAYER HOOKED! YANKING!');
+
+                const yankDir = new THREE.Vector3().subVectors(rightHandWorld, hookedPeer.rp.headPos).normalize();
+                yankDir.y = Math.max(yankDir.y, 0.35);
+                yankDir.normalize().multiplyScalar(19.5);
+                if (hookedPeer.rp.conn && hookedPeer.rp.conn.open) {
+                    hookedPeer.rp.conn.send({ type: 'yank', impulse: yankDir.toArray() });
+                }
+                return;
+            }
+
+            // 2. Check Wall / Giant Pillar / Catwalk Grapple
+            _tmpBox.setFromCenterAndSize(scytheState.pos, new THREE.Vector3(0.35, 0.35, 0.35));
+            for (let i = 0; i < colliders.length; i++) {
+                if (colliders[i].box.intersectsBox(_tmpBox)) {
+                    scytheState.mode = 'grapple_wall';
+                    audio.playLatch(false);
+                    audio.setReelHum(true);
+                    pulseHaptics(rightController, 0.9, 90);
+                    return;
+                }
+            }
+        } else if (scytheState.mode === 'grapple_wall') {
+            const toAnchor = new THREE.Vector3().subVectors(scytheState.pos, rightHandWorld);
+            if (toAnchor.length() < 1.5 || !scytheState.triggerHeld) {
+                scytheState.mode = 'returning';
+                audio.setReelHum(false);
+                return;
+            }
+            toAnchor.normalize();
+            const pullSpeed = (gameState.role === 'hunter' && gameState.mode === 'infection') ? 29.0 : 25.0;
+            playerVel.lerp(toAnchor.multiplyScalar(pullSpeed), Math.min(1, dt * 8.5));
+            pulseHaptics(rightController, 0.35, 25);
+        } else if (scytheState.mode === 'grapple_player') {
+            const targetRp = remotePlayers.get(scytheState.targetPlayerId);
+            if (!targetRp || !scytheState.triggerHeld) {
+                scytheState.mode = 'returning';
+                return;
+            }
+            scytheState.pos.copy(targetRp.headPos).add(new THREE.Vector3(0, -0.3, 0));
+            if (scytheState.pos.distanceTo(rightHandWorld) < 1.8) scytheState.mode = 'returning';
+        } else if (scytheState.mode === 'returning') {
+            const toHand = new THREE.Vector3().subVectors(rightHandWorld, scytheState.pos);
+            if (toHand.length() < 0.75) {
+                scytheState.mode = 'attached';
+                localAvatar.scytheRig.group.visible = true;
+                localAvatar.projectileScythe.visible = false;
+                localAvatar.tetherLine.visible = false;
+            } else {
+                toHand.normalize();
+                scytheState.pos.addScaledVector(toHand, 60 * dt);
+            }
+        }
+    }
+
+    function updateLocalAvatarHands(dt) {
+        if (renderer.xr.isPresenting) {
+            localAvatar.leftHand.position.copy(leftController.position);
+            localAvatar.leftHand.quaternion.copy(leftController.quaternion);
+            localAvatar.rightHand.position.copy(rightController.position);
+            localAvatar.rightHand.quaternion.copy(rightController.quaternion);
+        } else {
+            camera.rotation.order = 'YXZ';
+            camera.rotation.y = desktopYaw;
+            camera.rotation.x = desktopPitch;
+            camera.position.set(0, 1.55, 0);
+
+            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+            const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+            const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+
+            localAvatar.leftHand.position.copy(camera.position).addScaledVector(forward, 0.45).addScaledVector(right, -0.28).addScaledVector(up, -0.24);
+            localAvatar.leftHand.quaternion.copy(camera.quaternion);
+
+            localAvatar.rightHand.position.copy(camera.position).addScaledVector(forward, 0.48).addScaledVector(right, 0.28).addScaledVector(up, -0.22);
+            localAvatar.rightHand.quaternion.copy(camera.quaternion);
+
+            if (desktopSwingAnim > 0) {
+                desktopSwingAnim = Math.max(0, desktopSwingAnim - dt * 4.5);
+                localAvatar.rightHand.rotateY(Math.sin(desktopSwingAnim * Math.PI) * 1.35);
+                localAvatar.rightHand.rotateX(-Math.sin(desktopSwingAnim * Math.PI) * 0.55);
+            }
+        }
+    }
+
+    function processGorillaHandPhysics(handMesh, tracker, controller, dt) {
+        const currentWorld = new THREE.Vector3();
+        handMesh.getWorldPosition(currentWorld);
+        if (!tracker.init) {
+            tracker.prevWorld.copy(currentWorld);
+            tracker.init = true;
+            return;
+        }
+        tracker.vel.subVectors(currentWorld, tracker.prevWorld).divideScalar(Math.max(dt, 0.004));
+        tracker.prevWorld.copy(currentWorld);
+        if (tracker.cooldown > 0) { tracker.cooldown -= dt; return; }
+        if (!renderer.xr.isPresenting) return;
+
+        const handSphere = new THREE.Sphere(currentWorld, 0.13);
+        for (let i = 0; i < colliders.length; i++) {
+            const col = colliders[i];
+            if (col.box.intersectsSphere(handSphere)) {
+                if (col.isBouncePad) {
+                    playerVel.y = 18.0;
+                    tracker.cooldown = 0.2;
+                    audio.playBouncePad();
+                    return;
+                }
+                const handSpeed = tracker.vel.length();
+                if (handSpeed > 0.65) {
+                    col.box.clampPoint(currentWorld, _tmpVec);
+                    const normal = new THREE.Vector3().subVectors(currentWorld, _tmpVec);
+                    if (normal.lengthSq() > 0.0001) normal.normalize();
+                    else normal.set(0, 1, 0);
+
+                    const pushImpulse = tracker.vel.clone().multiplyScalar(-1.18);
+                    pushImpulse.addScaledVector(normal, Math.min(handSpeed * 0.45, 4.5));
+                    playerVel.x = THREE.MathUtils.lerp(playerVel.x, pushImpulse.x, 0.72);
+                    playerVel.y = Math.max(playerVel.y, pushImpulse.y);
+                    playerVel.z = THREE.MathUtils.lerp(playerVel.z, pushImpulse.z, 0.72);
+
+                    tracker.cooldown = 0.07;
+                    audio.playSlap(handSpeed / 3.0);
+                    pulseHaptics(controller, Math.min(1, handSpeed / 4.5), 40);
+                }
+                break;
+            }
+        }
+    }
+
+    function updatePlayerLocomotion(dt) {
+        if (adminState.unlocked && adminState.flyMode) {
+            const flyDir = new THREE.Vector3();
+            const fwd = new THREE.Vector3();
+            camera.getWorldDirection(fwd);
+            const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+            if (!renderer.xr.isPresenting) {
+                if (keys['KeyW']) flyDir.add(fwd);
+                if (keys['KeyS']) flyDir.sub(fwd);
+                if (keys['KeyD']) flyDir.add(right);
+                if (keys['KeyA']) flyDir.sub(right);
+                if (keys['Space']) flyDir.y += 1;
+                if (keys['ShiftLeft']) flyDir.y -= 1;
+            } else {
+                flyDir.copy(fwd).multiplyScalar(0.55);
+            }
+            if (flyDir.lengthSq() > 0.001) playerVel.lerp(flyDir.normalize().multiplyScalar(20), dt * 10);
+            else playerVel.multiplyScalar(0.85);
+            playerRig.position.addScaledVector(playerVel, dt);
+            if (adminState.noclip) return;
+        }
+
+        if (!adminState.flyMode && !renderer.xr.isPresenting) {
+            const forward = new THREE.Vector3(-Math.sin(desktopYaw), 0, -Math.cos(desktopYaw));
+            const right = new THREE.Vector3(Math.cos(desktopYaw), 0, -Math.sin(desktopYaw));
+            const move = new THREE.Vector3();
+            if (keys['KeyW']) move.add(forward);
+            if (keys['KeyS']) move.sub(forward);
+            if (keys['KeyD']) move.add(right);
+            if (keys['KeyA']) move.sub(right);
+            const spd = (gameState.role === 'hunter' && gameState.mode === 'infection') ? 9.5 : 7.8;
+            if (move.lengthSq() > 0) {
+                move.normalize();
+                playerVel.x = THREE.MathUtils.lerp(playerVel.x, move.x * spd, dt * 7);
+                playerVel.z = THREE.MathUtils.lerp(playerVel.z, move.z * spd, dt * 7);
+            }
+            if (keys['Space'] && (Math.abs(playerVel.y) < 0.08 || adminState.hoverMode)) {
+                playerVel.y = 8.2;
+                audio.playSlap(0.9);
+            }
+        }
+
+        if (!adminState.flyMode && !adminState.hoverMode) {
+            const gravScale = scytheState.mode === 'grapple_wall' ? 0.24 : 1.0;
+            playerVel.y += GRAVITY * gravScale * dt;
+        } else if (adminState.hoverMode && !adminState.flyMode) {
+            playerVel.y = (adminState.hoverY - playerRig.position.y) * 8.0;
+        }
+
+        playerVel.x *= (1 - 0.55 * dt);
+        playerVel.z *= (1 - 0.55 * dt);
+        if (playerVel.length() > 38) playerVel.setLength(38);
+        if (!adminState.flyMode) playerRig.position.addScaledVector(playerVel, dt);
+
+        // Abyss Safety Teleporter (If a robot falls deep into the factory void below y = -45, launch back to hub!)
+        if (playerRig.position.y < -45) {
+            playerRig.position.set(0, 1.5, 9.5);
+            playerVel.set(0, 4, 0);
+            spawnBurst(new THREE.Vector3(0, 1.5, 9.5), 0x00f3ff, 22, false);
+            showEventBanner('ABYSS RECOVERY // RETURNED TO CENTRAL HUB');
+            return;
+        }
+
+        if (adminState.unlocked && adminState.noclip) return;
+
+        // Body Capsule vs Factory Catwalks, Central Pillar & Wall Colliders
+        const headWorld = new THREE.Vector3();
+        camera.getWorldPosition(headWorld);
+        const bodyCenter = new THREE.Vector3(headWorld.x, playerRig.position.y + 0.85, headWorld.z);
+        const bodySphere = new THREE.Sphere(bodyCenter, PLAYER_RADIUS);
+
+        for (let i = 0; i < colliders.length; i++) {
+            const col = colliders[i];
+            if (col.box.intersectsSphere(bodySphere)) {
+                if (col.isBouncePad) {
+                    playerVel.y = 18.5;
+                    audio.playBouncePad();
+                    continue;
+                }
+                col.box.clampPoint(bodyCenter, _tmpVec);
+                const diff = new THREE.Vector3().subVectors(bodyCenter, _tmpVec);
+                const dist = diff.length();
+                if (dist < PLAYER_RADIUS && dist > 0.0001) {
+                    const pushOut = diff.normalize().multiplyScalar(PLAYER_RADIUS - dist);
+                    playerRig.position.add(pushOut);
+                    bodyCenter.add(pushOut);
+                    const vn = playerVel.dot(diff);
+                    if (vn < 0) playerVel.addScaledVector(diff, -vn);
+                    if (diff.y > 0.65) {
+                        playerVel.x *= 0.86;
+                        playerVel.z *= 0.86;
+                    }
+                }
+            }
+        }
+    }
+
+    function updateDummyBots(dt) {
+        for (let i = 0; i < dummyBots.length; i++) {
+            const d = dummyBots[i];
+            d.vel.y += GRAVITY * dt;
+            d.vel.x *= (1 - 2.2 * dt);
+            d.vel.z *= (1 - 2.2 * dt);
+            d.pos.addScaledVector(d.vel, dt);
+            if (d.pos.y < 1.85) { d.pos.y = 1.85; d.vel.y = 0; }
+            d.avatar.headGroup.position.copy(d.pos);
+            d.avatar.torsoGroup.position.copy(d.pos);
+            d.avatar.leftHand.position.copy(d.pos).add(new THREE.Vector3(-0.35, -0.3, -0.25));
+            d.avatar.rightHand.position.copy(d.pos).add(new THREE.Vector3(0.35, -0.3, -0.25));
+        }
+    }
+
+    let netSyncTimer = 0;
+    function syncMultiplayer(dt) {
+        remotePlayers.forEach((rp) => {
+            rp.avatar.headGroup.position.lerp(rp.headPos, Math.min(1, dt * 16));
+            rp.avatar.headGroup.quaternion.slerp(rp.headQuat, Math.min(1, dt * 16));
+            rp.avatar.torsoGroup.position.copy(rp.avatar.headGroup.position);
+            rp.avatar.leftHand.position.lerp(rp.leftPos, Math.min(1, dt * 18));
+            rp.avatar.leftHand.quaternion.slerp(rp.leftQuat, Math.min(1, dt * 18));
+            rp.avatar.rightHand.position.lerp(rp.rightPos, Math.min(1, dt * 18));
+            rp.avatar.rightHand.quaternion.slerp(rp.rightQuat, Math.min(1, dt * 18));
+
+            if (rp.scytheVisible) {
+                rp.avatar.scytheRig.group.visible = false;
+                rp.avatar.projectileScythe.visible = true;
+                rp.avatar.projectileScythe.position.lerp(rp.scythePos, Math.min(1, dt * 20));
+                rp.avatar.projectileScythe.rotation.y += dt * 18;
+                rp.avatar.tetherLine.visible = true;
+                rp.avatar.tetherLine.geometry.setFromPoints([rp.avatar.rightHand.position, rp.avatar.projectileScythe.position]);
+            } else {
+                rp.avatar.scytheRig.group.visible = true;
+                rp.avatar.projectileScythe.visible = false;
+                rp.avatar.tetherLine.visible = false;
+            }
+        });
+
+        netSyncTimer += dt;
+        if (netSyncTimer >= 0.033 && remotePlayers.size > 0) {
+            netSyncTimer = 0;
+            const hP = new THREE.Vector3(), hQ = new THREE.Quaternion();
+            const lP = new THREE.Vector3(), lQ = new THREE.Quaternion();
+            const rP = new THREE.Vector3(), rQ = new THREE.Quaternion();
+            camera.getWorldPosition(hP); camera.getWorldQuaternion(hQ);
+            localAvatar.leftHand.getWorldPosition(lP); localAvatar.leftHand.getWorldQuaternion(lQ);
+            localAvatar.rightHand.getWorldPosition(rP); localAvatar.rightHand.getWorldQuaternion(rQ);
+
+            broadcastPacket({
+                type: 'pose',
+                col: gameState.mode === 'infection' && gameState.role === 'hunter' ? '#ff1744' : playerColor,
+                hP: hP.toArray(), hQ: hQ.toArray(),
+                lP: lP.toArray(), lQ: lQ.toArray(),
+                rP: rP.toArray(), rQ: rQ.toArray(),
+                sV: scytheState.mode !== 'attached',
+                sP: scytheState.pos.toArray()
+            });
+        }
+    }
+
+    // ----------------------------------------------------------------------------
+    // 10. UI DRAWERS & SECRET ADMIN TERMINAL (elsd6932)
+    // ----------------------------------------------------------------------------
+    function toggleDrawer(id) {
+        const el = document.getElementById(id);
+        const opening = el.classList.contains('hidden');
+        if (opening && document.pointerLockElement) document.exitPointerLock();
+        el.classList.toggle('hidden');
+    }
+
+    function setupUI() {
+        document.getElementById('vrAutoBtn').addEventListener('click', () => tryLaunchWebXR(false));
+        document.getElementById('toggleTerminalDrawerBtn').addEventListener('click', () => toggleDrawer('terminalDrawer'));
+        document.getElementById('closeTerminalDrawerBtn').addEventListener('click', () => document.getElementById('terminalDrawer').classList.add('hidden'));
+        document.getElementById('hudAdminBtn').addEventListener('click', () => toggleDrawer('adminModal'));
+        document.getElementById('closeAdminBtn').addEventListener('click', () => document.getElementById('adminModal').classList.add('hidden'));
+
+        document.getElementById('genNewCodeBtn').addEventListener('click', () => handleTerminalAction('new_code'));
+        document.getElementById('joinCodeBtn').addEventListener('click', () => {
+            connectToRoom(document.getElementById('roomCodeInput').value);
+        });
+        document.getElementById('copyRoomLinkBtn').addEventListener('click', () => {
+            const url = new URL(window.location.href);
+            url.searchParams.set('room', currentRoomCode);
+            const inp = document.createElement('input');
+            inp.value = url.toString();
+            document.body.appendChild(inp);
+            inp.select();
+            try { document.execCommand('copy'); showEventBanner('INVITE LINK COPIED!'); } catch (e) {}
+            document.body.removeChild(inp);
+        });
+
+        document.querySelectorAll('#timePresetGrid .time-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                gameState.duration = Number(btn.dataset.time);
+                gameState.timeLeft = gameState.duration;
+                broadcastPacket({ type: 'state_sync', mode: gameState.mode, duration: gameState.duration, timeLeft: gameState.timeLeft });
+                syncAllDisplays();
+            });
+        });
+
+        document.querySelectorAll('#drawerModeGrid .dmode-btn').forEach((btn) => {
+            btn.addEventListener('click', () => startOrResetMode(btn.dataset.mode, true));
+        });
+
+        document.querySelectorAll('#colorPicker button').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                playerColor = btn.dataset.color;
+                localAvatar.setColor(playerColor);
+                syncAllDisplays();
+            });
+        });
+
+        // Secret Admin Passcode (elsd6932)
+        function verifyAdmin() {
+            if (document.getElementById('adminPassInput').value.trim() === 'elsd6932') {
+                adminState.unlocked = true;
+                document.getElementById('adminLockView').classList.add('hidden');
+                document.getElementById('adminUnlockedView').classList.remove('hidden');
+                showEventBanner('ADMIN TERMINAL UNLOCKED');
+                syncAllDisplays();
+            } else {
+                document.getElementById('adminPassFeedback').textContent = 'ACCESS DENIED';
+            }
+        }
+        document.getElementById('adminUnlockBtn').addEventListener('click', verifyAdmin);
+        document.getElementById('adminPassInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyAdmin(); });
+        document.querySelectorAll('#vrAdminKeypad .vr-key').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const inp = document.getElementById('adminPassInput');
+                if (btn.dataset.key === 'BACK') inp.value = inp.value.slice(0, -1);
+                else if (btn.dataset.key === 'CLEAR') inp.value = '';
+                else inp.value += btn.dataset.key;
+            });
+        });
+
+        function styleToggle(btn, on) {
+            const pill = btn.querySelector('.status-pill');
+            pill.textContent = on ? 'ON' : 'OFF';
+            pill.className = on ? 'status-pill text-emerald-400 font-bold' : 'status-pill text-slate-500';
+        }
+        document.getElementById('toggleGodBtn').addEventListener('click', function () {
+            adminState.godMode = !adminState.godMode;
+            styleToggle(this, adminState.godMode);
+            syncAllDisplays();
+        });
+        document.getElementById('toggleFlyBtn').addEventListener('click', function () {
+            adminState.flyMode = !adminState.flyMode;
+            styleToggle(this, adminState.flyMode);
+        });
+        document.getElementById('toggleHoverBtn').addEventListener('click', function () {
+            adminState.hoverMode = !adminState.hoverMode;
+            adminState.hoverY = playerRig.position.y;
+            styleToggle(this, adminState.hoverMode);
+        });
+        document.getElementById('toggleNoclipBtn').addEventListener('click', function () {
+            adminState.noclip = !adminState.noclip;
+            styleToggle(this, adminState.noclip);
+        });
+
+        document.getElementById('spawnDummyBtn').addEventListener('click', () => {
+            const spawnPos = new THREE.Vector3(playerRig.position.x + (Math.random() - 0.5) * 4, 2.0, playerRig.position.z - 3.5);
+            const avatar = createRobotAvatar('#f59e0b', false);
+            dynamicSpawnGroup.add(avatar.root);
+            dummyBots.push({ avatar, pos: spawnPos, vel: new THREE.Vector3(), hp: 100 });
+            syncAllDisplays();
+            showEventBanner('SPAWNED TARGET DUMMY');
+        });
+        document.getElementById('spawnPillarBtn').addEventListener('click', () => {
+            addFactoryBox(1.8, 12, 1.8, playerRig.position.x, playerRig.position.y + 5, playerRig.position.z - 4, steelMidMat, 0x00f3ff, 0, 0, 0, { isDynamic: true });
+            showEventBanner('SPAWNED GRAPPLE PILLAR');
+        });
+        document.getElementById('spawnBounceBtn').addEventListener('click', () => {
+            addFactoryBox(3.2, 0.45, 3.2, playerRig.position.x, playerRig.position.y + 0.25, playerRig.position.z - 3.5, bounceMat, 0x34d399, 0, 0, 0, { isBouncePad: true, isDynamic: true });
+            showEventBanner('SPAWNED BOUNCE PAD');
+        });
+        document.getElementById('clearSpawnsBtn').addEventListener('click', () => {
+            while (dynamicSpawnGroup.children.length > 0) dynamicSpawnGroup.remove(dynamicSpawnGroup.children[0]);
+            dummyBots.length = 0;
+            for (let i = colliders.length - 1; i >= 0; i--) if (colliders[i].isDynamic) colliders.splice(i, 1);
+            syncAllDisplays();
+            showEventBanner('CLEARED SPAWNED PROPS');
+        });
+
+        document.getElementById('adminForceHubBtn').addEventListener('click', () => startOrResetMode('hub', true));
+        document.getElementById('adminBecomeHunterBtn').addEventListener('click', () => applyModeAndRole('infection', 'hunter'));
+        document.getElementById('adminBecomeRunnerBtn').addEventListener('click', () => applyModeAndRole('infection', 'runner'));
+    }
+
+    // ----------------------------------------------------------------------------
+    // 11. MAIN 90HZ RENDER & SIMULATION LOOP
+    // ----------------------------------------------------------------------------
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const clock = new THREE.Clock();
+    let uiRefreshAccum = 0;
+
+    function animate() {
+        const dt = Math.min(clock.getDelta(), 0.05);
+
+        // Rotate Giant Industrial Gears in the Factory Cavern
+        for (let i = 0; i < animatedGears.length; i++) {
+            animatedGears[i].mesh.rotation.z += animatedGears[i].speed * dt;
+        }
+
+        // Countdown Timer (Skipped when duration === -1 / INFINITE)
+        if (gameState.duration > 0 && gameState.timeLeft > 0) {
+            gameState.timeLeft -= dt;
+            if (gameState.timeLeft <= 0) {
+                startOrResetMode('hub', true);
+            }
+        }
+
+        // Highlight 3D Terminal Button under Desktop Crosshair
+        if (!renderer.xr.isPresenting) {
+            const ray = new THREE.Raycaster();
+            ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+            const hits = ray.intersectObjects(terminal3DButtons.map(b => b.mesh), false);
+            const hint = document.getElementById('crosshairHint');
+            if (hits.length > 0 && hits[0].distance < 7.5) {
+                const btn = terminal3DButtons.find(b => b.mesh === hits[0].object);
+                hint.textContent = `[CLICK] ${btn ? btn.label : 'TERMINAL'}`;
+                hint.style.opacity = '1';
+            } else {
+                hint.style.opacity = '0';
+            }
+        }
+
+        uiRefreshAccum += dt;
+        if (uiRefreshAccum >= 0.5) {
+            uiRefreshAccum = 0;
+            syncAllDisplays();
+        }
+
+        updateLocalAvatarHands(dt);
+        processGorillaHandPhysics(localAvatar.leftHand, handTracker.left, leftController, dt);
+        processGorillaHandPhysics(localAvatar.rightHand, handTracker.right, rightController, dt);
+        updateScytheHookSystem(dt);
+        updatePlayerLocomotion(dt);
+        updateDummyBots(dt);
+        updateParticles(dt);
+        syncMultiplayer(dt);
+
+        renderer.render(scene, camera);
+    }
+
+    window.onload = function () {
+        setupUI();
+        const urlRoom = new URLSearchParams(window.location.search).get('room');
+        connectToRoom(urlRoom || 'HUB-01');
+        applyModeAndRole('hub', 'hunter');
+        renderer.setAnimationLoop(animate);
+    };
+    </script>
+</body>
+</html>
